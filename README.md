@@ -45,9 +45,10 @@ tuifolio --store /data/store.json web --listen 0.0.0.0 \
 
 `--public-url` (or the environment variable `TUIFOLIO_PUBLIC_URL`) is `http(s)://host[:port]` without a path; forms must then be
 submitted from exactly that origin. The local addresses keep working. Tuifolio
-has no login: protect it at the proxy if others can reach it. On Coolify, set
-`TUIFOLIO_TRAEFIK_MIDDLEWARES` to a forward-auth middleware such as
-`tinyauth@file`; the compose file attaches it to Tuifolio's route. It stops cleanly
+has no login: protect it at the proxy if others can reach it. On Coolify, the
+label `coolify.traefik.middlewares` in the compose file attaches the
+forward-auth middleware `tinyauth@file` to Tuifolio's route; Coolify does not
+expand variables in that label, so change or remove it for another proxy. It stops cleanly
 on `Ctrl+C` and on `SIGTERM` (`docker stop`, systemd), letting an active price
 refresh finish first.
 

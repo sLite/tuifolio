@@ -16,9 +16,11 @@ services:
       # Accepted in the Host and Origin checks; the domain without a port.
       - TUIFOLIO_PUBLIC_URL=${TUIFOLIO_PUBLIC_URL:?}
     labels:
-      # Optional Traefik middlewares for the route, such as forward auth
-      # (e.g. tinyauth@file): Tuifolio has no login of its own.
-      - coolify.traefik.middlewares=${TUIFOLIO_TRAEFIK_MIDDLEWARES:-}
+      # Forward auth in front of the route: Tuifolio has no login of its own.
+      # tinyauth@file is a middleware in the Coolify proxy's dynamic
+      # configuration; Coolify does not expand variables in this label, so
+      # edit or remove the line for a proxy without it.
+      - coolify.traefik.middlewares=tinyauth@file
     volumes:
       - data:/data # store.json; back it up with a Coolify volume backup
     # Lets an active price refresh finish and save before SIGKILL.
