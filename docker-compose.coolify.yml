@@ -15,6 +15,10 @@ services:
       - SERVICE_URL_TUIFOLIO_3000
       # Accepted in the Host and Origin checks; the domain without a port.
       - TUIFOLIO_PUBLIC_URL=${TUIFOLIO_PUBLIC_URL:?}
+    labels:
+      # Optional Traefik middlewares for the route, such as forward auth
+      # (e.g. tinyauth@file): Tuifolio has no login of its own.
+      - coolify.traefik.middlewares=${TUIFOLIO_TRAEFIK_MIDDLEWARES:-}
     volumes:
       - data:/data # store.json; back it up with a Coolify volume backup
     # Lets an active price refresh finish and save before SIGKILL.
