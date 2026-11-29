@@ -43,7 +43,7 @@ tuifolio --store /data/store.json web --listen 0.0.0.0 \
   --public-url https://tuifolio.example.org
 ```
 
-`--public-url` is `http(s)://host[:port]` without a path; forms must then be
+`--public-url` (or the environment variable `TUIFOLIO_PUBLIC_URL`) is `http(s)://host[:port]` without a path; forms must then be
 submitted from exactly that origin. The local addresses keep working. Tuifolio
 has no login: protect it at the proxy if others can reach it. It stops cleanly
 on `Ctrl+C` and on `SIGTERM` (`docker stop`, systemd), letting an active price
@@ -54,8 +54,9 @@ refresh finish first.
 The `Dockerfile` builds a release binary into a distroless image that runs as a
 non-root user and keeps `store.json` in the volume `/data`.
 `docker-compose.coolify.yml` deploys it with Coolify's Docker Compose build
-pack: set `TUIFOLIO_PUBLIC_URL` to the public origin and the service domain to
-the same URL with the container port, e.g. `https://tuifolio.example.org:3000`.
+pack: set the service domain, e.g. `https://tuifolio.example.org`, and
+`TUIFOLIO_PUBLIC_URL` to the same URL. `SERVICE_URL_TUIFOLIO_3000` in the
+compose file makes Coolify route the domain to container port 3000.
 Use Compose rather than the Dockerfile build pack: Coolify's rolling updates
 start the new container while the old one still holds the datastore lock, so
 the new one would fail. Back up the `data` volume with a Coolify volume backup.

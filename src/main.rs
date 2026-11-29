@@ -25,6 +25,7 @@ struct WebArgs {
     port: u16,
     #[arg(
         long,
+        env = "TUIFOLIO_PUBLIC_URL",
         help = "Origin a reverse proxy serves Tuifolio under, e.g. https://tuifolio.example.org"
     )]
     public_url: Option<web::PublicUrl>,

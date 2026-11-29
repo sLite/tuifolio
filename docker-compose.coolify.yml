@@ -1,6 +1,6 @@
 # Coolify deployment (Docker Compose build pack; Docker Compose Location
-# /docker-compose.coolify.yml). Set the service's domain in Coolify to the
-# public URL with the container port, e.g. https://tuifolio.example.org:3000.
+# /docker-compose.coolify.yml). Set the service's domain in Coolify, e.g.
+# https://tuifolio.example.org, and TUIFOLIO_PUBLIC_URL to the same URL.
 #
 # Compose, not the Dockerfile build pack: Coolify's rolling updates would start
 # the new container while the old one still holds the store lock. Compose
@@ -9,12 +9,12 @@ services:
   tuifolio:
     build: .
     restart: unless-stopped
-    command:
-      - web
-      - --listen
-      - 0.0.0.0
-      - --public-url
-      - ${TUIFOLIO_PUBLIC_URL:?} # the domain without the :3000 suffix
+    command: [web, --listen, 0.0.0.0]
+    environment:
+      # Coolify routes the service's domain to container port 3000.
+      - SERVICE_URL_TUIFOLIO_3000
+      # Accepted in the Host and Origin checks; the domain without a port.
+      - TUIFOLIO_PUBLIC_URL=${TUIFOLIO_PUBLIC_URL:?}
     volumes:
       - data:/data # store.json; back it up with a Coolify volume backup
     # Lets an active price refresh finish and save before SIGKILL.
