@@ -16,7 +16,7 @@ mod transaction_editing;
 mod transactions;
 
 use axum::{
-    body::Body,
+    body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
 use rust_decimal_macros::dec;
@@ -320,6 +320,15 @@ async fn rejects_cross_origin_writes_and_foreign_hosts() {
         StatusCode::FORBIDDEN
     );
     assert!(fixture.persisted().transactions.is_empty());
+}
+
+#[tokio::test]
+async fn health_answers_ok_without_portfolio_data() {
+    let fixture = TestApp::new(true);
+    let response = fixture.get("/health").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(&body[..], b"ok");
 }
 
 #[tokio::test]

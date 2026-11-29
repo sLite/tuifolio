@@ -133,6 +133,7 @@ fn log_signal_error(result: std::io::Result<()>) {
 fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(handlers::overview))
+        .route("/health", get(health))
         .route("/portfolios", get(handlers::portfolios))
         .route(
             "/portfolios/new",
@@ -184,6 +185,20 @@ fn asset_routes() -> Router<AppState> {
         .route("/assets/{id}/splits", post(split_handlers::save))
         .route("/assets/{id}/splits/delete", post(split_handlers::delete))
         .route("/assets/sync", post(asset_handlers::sync_prices))
+}
+
+/// Liveness for monitors and reverse proxies: a plain "ok" that reveals no
+/// portfolio data, so a forward-auth proxy can leave it unauthenticated.
+async fn health(State(state): State<AppState>) -> Response {
+    if state.is_healthy() {
+        (axum::http::StatusCode::OK, "ok").into_response()
+    } else {
+        (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "datastore unavailable",
+        )
+            .into_response()
+    }
 }
 
 async fn local_requests(State(state): State<AppState>, request: Request, next: Next) -> Response {

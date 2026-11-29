@@ -49,6 +49,11 @@ impl AppState {
         }
     }
 
+    /// The datastore can still be locked, i.e. no edit panicked while holding it.
+    pub fn is_healthy(&self) -> bool {
+        self.store.lock().is_ok()
+    }
+
     pub async fn snapshot(&self) -> Result<StoreData, WebError> {
         let state = self.clone();
         blocking(move || Ok(state.store.lock().map_err(lock_error)?.data.clone())).await
