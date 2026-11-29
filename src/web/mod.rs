@@ -6,6 +6,7 @@ mod error;
 mod forms;
 mod handlers;
 mod navigation;
+mod origins;
 mod portfolio_handlers;
 mod price_refresh;
 mod query;
@@ -28,6 +29,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use origins::AllowedOrigins;
+pub use origins::{InvalidPublicUrl, PublicUrl};
 use state::AppState;
 
 use crate::store::Store;
@@ -36,14 +39,22 @@ use error::WebError;
 pub const DEFAULT_PRICE_REFRESH_SECONDS: u64 = 5 * 60;
 
 pub struct WebOptions {
+    /// Address to listen on; loopback unless the interface runs behind a
+    /// reverse proxy, for example in a container.
+    pub listen: std::net::IpAddr,
     pub port: u16,
+    /// Origin the reverse proxy serves the interface under, accepted in
+    /// addition to the local addresses.
+    pub public_url: Option<PublicUrl>,
     pub price_refresh_interval: std::time::Duration,
 }
 
 impl Default for WebOptions {
     fn default() -> Self {
         Self {
+            listen: std::net::Ipv4Addr::LOCALHOST.into(),
             port: 3000,
+            public_url: None,
             price_refresh_interval: std::time::Duration::from_secs(DEFAULT_PRICE_REFRESH_SECONDS),
         }
     }
@@ -63,12 +74,19 @@ pub fn run(store: Store, options: WebOptions) -> anyhow::Result<()> {
 }
 
 async fn serve(store: Store, options: WebOptions) -> anyhow::Result<()> {
-    let listener =
-        tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port)).await?;
-    let port = listener.local_addr()?.port();
-    tracing::info!(port, store = %store.path().display(), "starting local web interface");
-    println!("Tuifolio: http://127.0.0.1:{port}\nPress Ctrl+C to stop.");
-    let state = AppState::new(store, port);
+    let listener = tokio::net::TcpListener::bind((options.listen, options.port)).await?;
+    let address = listener.local_addr()?;
+    let public_url = options.public_url.as_ref().map(ToString::to_string);
+    tracing::info!(%address, public_url, store = %store.path().display(), "starting web interface");
+    match &options.public_url {
+        Some(url) => println!("Tuifolio: {url}\nPress Ctrl+C to stop."),
+        None => println!(
+            "Tuifolio: http://127.0.0.1:{}\nPress Ctrl+C to stop.",
+            address.port()
+        ),
+    }
+    let origins = AllowedOrigins::new(address.port(), options.public_url.as_ref());
+    let state = AppState::new(store, origins);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let refresh = price_refresh::start(state.clone(), options.price_refresh_interval, stopped);
     let result = axum::serve(listener, router(state))
@@ -81,11 +99,35 @@ async fn serve(store: Store, options: WebOptions) -> anyhow::Result<()> {
 }
 
 async fn shutdown(stop: tokio::sync::watch::Sender<bool>) {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        tracing::error!(%error, "could not listen for shutdown signal");
-    }
+    shutdown_signal().await;
     tracing::info!("stopping web interface");
     stop.send_replace(true);
+}
+
+/// Ctrl+C, or SIGTERM from `docker stop` and systemd. Without a handler a
+/// process running as PID 1 in a container ignores SIGTERM and is killed.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    result = tokio::signal::ctrl_c() => log_signal_error(result),
+                    _ = terminate.recv() => {}
+                }
+                return;
+            }
+            Err(error) => tracing::error!(%error, "could not listen for SIGTERM"),
+        }
+    }
+    log_signal_error(tokio::signal::ctrl_c().await);
+}
+
+fn log_signal_error(result: std::io::Result<()>) {
+    if let Err(error) = result {
+        tracing::error!(%error, "could not listen for shutdown signal");
+    }
 }
 
 fn router(state: AppState) -> Router {
@@ -165,33 +207,23 @@ fn validate_local_request(state: &AppState, request: &Request) -> Result<(), Web
         .headers()
         .get(header::HOST)
         .and_then(|value| value.to_str().ok());
-    let allowed_hosts = [
-        format!("127.0.0.1:{}", state.port),
-        format!("localhost:{}", state.port),
-    ];
-    if !allowed_hosts
-        .iter()
-        .any(|allowed| Some(allowed.as_str()) == host)
-    {
+    if !host.is_some_and(|host| state.origins.allows_host(host)) {
         return Err(WebError::forbidden(
-            "Use the localhost address printed in the terminal.",
+            "Use the address printed when Tuifolio started.",
         ));
     }
     if request.method() != Method::GET && request.method() != Method::HEAD {
-        validate_origin(request, &allowed_hosts)?;
+        validate_origin(request, &state.origins)?;
     }
     Ok(())
 }
 
-fn validate_origin(request: &Request, allowed_hosts: &[String]) -> Result<(), WebError> {
+fn validate_origin(request: &Request, origins: &AllowedOrigins) -> Result<(), WebError> {
     let origin = request
         .headers()
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
-    if !allowed_hosts
-        .iter()
-        .any(|host| Some(format!("http://{host}").as_str()) == origin)
-    {
+    if !origin.is_some_and(|origin| origins.allows_origin(origin)) {
         tracing::warn!("rejected a cross-origin write request");
         return Err(WebError::forbidden(
             "This form must be submitted from Tuifolio.",

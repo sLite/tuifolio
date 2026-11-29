@@ -18,7 +18,7 @@ impl Fixture {
         store.save().unwrap();
         Self {
             directory,
-            state: AppState::new(store, 3000),
+            state: AppState::new(store, super::AllowedOrigins::new(3000, None)),
         }
     }
 }

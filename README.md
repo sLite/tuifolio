@@ -28,8 +28,46 @@ cargo run -- web --port 8080
 cargo run -- --store /tmp/tuifolio-store.json web
 ```
 
-The server binds to localhost. The interface and its assets work offline;
-refreshing market prices requires an internet connection.
+The server binds to localhost by default. The interface and its assets work
+offline; refreshing market prices requires an internet connection.
+
+### Behind a reverse proxy
+
+The web interface accepts only requests whose `Host` (and, for forms, `Origin`)
+is one of its own addresses, which guards against DNS rebinding and cross-site
+form posts. Behind a reverse proxy, name the public origin so it is accepted
+too, and listen on all addresses:
+
+```sh
+tuifolio --store /data/store.json web --listen 0.0.0.0 \
+  --public-url https://tuifolio.example.org
+```
+
+`--public-url` is `http(s)://host[:port]` without a path; forms must then be
+submitted from exactly that origin. The local addresses keep working. Tuifolio
+has no login: protect it at the proxy if others can reach it. It stops cleanly
+on `Ctrl+C` and on `SIGTERM` (`docker stop`, systemd), letting an active price
+refresh finish first.
+
+### Container and Coolify
+
+The `Dockerfile` builds a release binary into a distroless image that runs as a
+non-root user and keeps `store.json` in the volume `/data`.
+`docker-compose.coolify.yml` deploys it with Coolify's Docker Compose build
+pack: set `TUIFOLIO_PUBLIC_URL` to the public origin and the service domain to
+the same URL with the container port, e.g. `https://tuifolio.example.org:3000`.
+Use Compose rather than the Dockerfile build pack: Coolify's rolling updates
+start the new container while the old one still holds the datastore lock, so
+the new one would fail. Back up the `data` volume with a Coolify volume backup.
+
+To move an existing datastore into the volume, stop the old instance, deploy
+once, stop the resource, copy `store.json` in owned by the container user
+(65532), and start it again:
+
+```sh
+tar --owner=65532 --group=65532 --mode=600 -cf - store.json \
+  | docker cp -a - <container>:/data
+```
 
 ### Automatic price refresh
 

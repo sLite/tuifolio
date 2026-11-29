@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use super::error::WebError;
+use super::{error::WebError, origins::AllowedOrigins};
 use crate::{
     assets::InvalidUsdAsset,
     model::StoreData,
@@ -15,7 +15,7 @@ use crate::{
 pub(super) struct AppState {
     store: Arc<Mutex<Store>>,
     refreshing: Arc<AtomicBool>,
-    pub port: u16,
+    pub origins: AllowedOrigins,
 }
 
 struct RefreshGuard(Arc<AtomicBool>);
@@ -41,11 +41,11 @@ impl Drop for RefreshGuard {
 }
 
 impl AppState {
-    pub fn new(store: Store, port: u16) -> Self {
+    pub fn new(store: Store, origins: AllowedOrigins) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
             refreshing: Arc::new(AtomicBool::new(false)),
-            port,
+            origins,
         }
     }
 

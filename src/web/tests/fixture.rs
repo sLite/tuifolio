@@ -9,7 +9,7 @@ use axum::{
 use rust_decimal_macros::dec;
 use tower::ServiceExt;
 
-use super::super::{forms::TransactionForm, router, state::AppState};
+use super::super::{forms::TransactionForm, origins::AllowedOrigins, router, state::AppState};
 use crate::{
     assets::{AssetInput, save_asset},
     model::{AssetKind, Id, Price, StoreData},
@@ -35,13 +35,23 @@ impl TestApp {
         Self::open(configure_assets)
     }
 
+    /// Assets as in `with_assets`, served behind a reverse proxy at `public_url`.
+    pub fn with_assets_behind(public_url: &str) -> Self {
+        let url = public_url.parse().unwrap();
+        Self::open_with(configure_assets, AllowedOrigins::new(3000, Some(&url)))
+    }
+
     fn open(initialize: fn(&mut Store)) -> Self {
+        Self::open_with(initialize, AllowedOrigins::new(3000, None))
+    }
+
+    fn open_with(initialize: fn(&mut Store), origins: AllowedOrigins) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("data/store.json");
         let mut store = Store::open(Some(path.clone())).unwrap();
         initialize(&mut store);
         store.save().unwrap();
-        let state = AppState::new(store, 3000);
+        let state = AppState::new(store, origins);
         Self {
             directory,
             path,

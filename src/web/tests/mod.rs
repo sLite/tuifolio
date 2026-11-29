@@ -323,6 +323,45 @@ async fn rejects_cross_origin_writes_and_foreign_hosts() {
 }
 
 #[tokio::test]
+async fn proxied_requests_need_the_configured_public_url() {
+    let post = |host: &str, origin: &str, body: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/transactions/new")
+            .header("Host", host)
+            .header("Origin", origin)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+
+    let local = TestApp::with_assets();
+    let body = local.buy_body().await;
+    let request = post(
+        "tuifolio.example.org",
+        "https://tuifolio.example.org",
+        &body,
+    );
+    let response = local.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(local.persisted().transactions.is_empty());
+
+    let proxied = TestApp::with_assets_behind("https://tuifolio.example.org");
+    let body = proxied.buy_body().await;
+    let insecure = post("tuifolio.example.org", "http://tuifolio.example.org", &body);
+    let response = proxied.app.clone().oneshot(insecure).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let request = post(
+        "tuifolio.example.org",
+        "https://tuifolio.example.org",
+        &body,
+    );
+    let response = proxied.app.clone().oneshot(request).await.unwrap();
+    assert_ne!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(proxied.persisted().transactions.len(), 1);
+}
+
+#[tokio::test]
 async fn failed_disk_writes_roll_back_in_memory_edits() {
     let fixture = TestApp::new(true);
     let archived = fixture.directory.path().join("archived");
