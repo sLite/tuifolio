@@ -137,7 +137,6 @@ td.number { font-family: var(--numbers); font-size: 13px; line-height: 1.9; }
 .cell-subtitle.negative { color: var(--negative); }
 .cell-subtitle.warning-text { color: var(--warning); }
 .pnl-percent { margin-left: .5em; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
-.number .pnl-percent { display: block; margin: 4px 0 0; font-size: 13px; }
 .asset-link { font-weight: 500; }
 .asset-type { display: inline-block; color: #afbec3; margin-left: 6px; font-size: 12px; }
 .row-actions { font-size: 13px; padding-top: 2px; }

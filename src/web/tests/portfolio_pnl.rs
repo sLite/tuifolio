@@ -103,18 +103,22 @@ fn seed_portfolios(store: &mut Store) -> anyhow::Result<Vec<PnlCase>> {
 async fn assert_portfolio_pnl(fixture: &TestApp, list: &str, case: &PnlCase) {
     let link = format!("href=\"/portfolios/{}\"", case.id);
     let row = list.split("<tr>").find(|row| row.contains(&link)).unwrap();
-    let pnl = row
-        .split(&format!("<td class=\"number {}\">", case.tone))
-        .nth(1)
-        .unwrap()
-        .split("</td>")
-        .next()
-        .unwrap();
+    let toned_cell = format!("<td class=\"number {}\">", case.tone);
+    let mut toned_cells = row
+        .split(&toned_cell)
+        .skip(1)
+        .map(|cell| cell.split("</td>").next().unwrap());
+    let (pnl, percent_cell) = (toned_cells.next().unwrap(), toned_cells.next().unwrap());
     assert!(pnl.contains(&format!(
         "<span class=\"private-value\">{}</span>",
         case.text
     )));
-    assert_eq!(pnl.contains("pnl-percent"), case.percent.is_some());
+    match case.percent {
+        Some(percent) => assert!(
+            percent_cell.contains(&format!("<span class=\"private-value\">{percent}</span>"))
+        ),
+        None => assert!(percent_cell.is_empty()),
+    }
     let page = html(
         fixture.get(&format!("/portfolios/{}", case.id)).await,
         StatusCode::OK,
@@ -127,11 +131,9 @@ async fn assert_portfolio_pnl(fixture: &TestApp, list: &str, case: &PnlCase) {
     )));
     assert!(page.contains("where cost basis is available"));
     if let Some(percent) = case.percent {
-        for html in [pnl, page.as_str()] {
-            assert!(html.contains(&format!(
-                "<span class=\"pnl-percent\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
-            )));
-        }
+        assert!(page.contains(&format!(
+            "<span class=\"pnl-percent\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
+        )));
     }
 }
 

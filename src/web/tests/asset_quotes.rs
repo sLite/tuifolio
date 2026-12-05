@@ -239,6 +239,18 @@ async fn posted_asset_decrease_quotes_add_cash_and_subtract_proceeds_from_record
             "<span class=\"pnl-percent\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
         )));
     }
+    // Tables show the percentage in its own PnL % column rather than under the amount.
+    for (tone, percent) in [("negative", "-28.57%"), ("positive", "+19.05%")] {
+        assert!(overview.contains(&format!(
+            "<td class=\"number {tone}\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
+        )));
+    }
+    assert_eq!(
+        overview
+            .matches("<th scope=\"col\" class=\"number\">PnL %</th>")
+            .count(),
+        2
+    );
     assert_eq!(fixture.cash_balance(), dec!(60));
     assert_eq!(fixture.app.persisted().ledger_entries.len(), 3);
 }

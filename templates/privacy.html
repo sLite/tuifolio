@@ -1,6 +1,7 @@
 {% macro amount(value) -%}
 {% if value.is_empty() || value == "Unavailable" %}{{ value }}{% else %}<span class="private-amount"><span class="private-value">{{ value }}</span><span class="private-mask" role="img" aria-label="Hidden amount">••••••</span></span>{% endif %}
 {%- endmacro %}
+{# Inline percentage beside a headline amount; tables use a separate PnL % column. #}
 {% macro percent(value) -%}
 {% if let Some(value) = value %}<span class="pnl-percent">{% call amount(value) %}</span>{% endif %}
 {%- endmacro %}
