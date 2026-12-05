@@ -172,7 +172,12 @@ decimal places and crypto valuations display eight.
 
 Investment positions use chronological weighted-average remaining cost.
 Unrealized PnL subtracts that remaining basis from the current valuation.
-Realized PnL is shown separately, including fully closed positions. Unknown
+Realized PnL is shown separately, including fully closed positions. Both are
+also shown as a percentage of the cost basis they were measured against: the
+remaining basis for unrealized PnL and the basis allocated to disposals for
+realized PnL. Totals use the basis of the same holdings or positions included
+in the amount. Holdings with no positive basis, such as staking rewards or
+gifts, show no percentage. Unknown
 acquisitions keep the remaining basis incomplete; current prices cannot fill
 historical conversion gaps. These are portfolio-performance figures, not tax
 reports. Cash FX performance is not included in investment PnL.

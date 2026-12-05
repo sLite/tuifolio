@@ -22,6 +22,7 @@ async fn serves_shared_spacing_for_adjacent_report_panels() {
 struct PnlCase {
     id: Id,
     text: &'static str,
+    percent: Option<&'static str>,
     tone: &'static str,
 }
 
@@ -68,16 +69,33 @@ fn seed_portfolios(store: &mut Store) -> anyhow::Result<Vec<PnlCase>> {
     let asset = property(store, "EUR")?;
     let quote = store.asset_by_symbol("EUR").unwrap().id;
     let mut cases = Vec::new();
-    for (name, quantity, text, tone) in [
-        ("Gain", Some(dec!(300)), "200.00", "positive"),
-        ("Loss", Some(dec!(50)), "-50.00", "negative"),
-        ("Empty", None, "0.00", "muted"),
+    for (name, quantity, text, percent, tone) in [
+        (
+            "Gain",
+            Some(dec!(300)),
+            "200.00",
+            Some("+200.00%"),
+            "positive",
+        ),
+        (
+            "Loss",
+            Some(dec!(50)),
+            "-50.00",
+            Some("-50.00%"),
+            "negative",
+        ),
+        ("Empty", None, "0.00", None, "muted"),
     ] {
         let id = create_portfolio(store, PortfolioInput { name: name.into() })?;
         if let Some(quantity) = quantity {
             add_manual_transaction(store, acquisition(id, asset, quote, quantity, dec!(100)))?;
         }
-        cases.push(PnlCase { id, text, tone });
+        cases.push(PnlCase {
+            id,
+            text,
+            percent,
+            tone,
+        });
     }
     Ok(cases)
 }
@@ -96,6 +114,7 @@ async fn assert_portfolio_pnl(fixture: &TestApp, list: &str, case: &PnlCase) {
         "<span class=\"private-value\">{}</span>",
         case.text
     )));
+    assert_eq!(pnl.contains("pnl-percent"), case.percent.is_some());
     let page = html(
         fixture.get(&format!("/portfolios/{}", case.id)).await,
         StatusCode::OK,
@@ -107,6 +126,13 @@ async fn assert_portfolio_pnl(fixture: &TestApp, list: &str, case: &PnlCase) {
         case.tone, case.text
     )));
     assert!(page.contains("where cost basis is available"));
+    if let Some(percent) = case.percent {
+        for html in [pnl, page.as_str()] {
+            assert!(html.contains(&format!(
+                "<span class=\"pnl-percent\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
+            )));
+        }
+    }
 }
 
 #[tokio::test]
@@ -145,6 +171,7 @@ async fn portfolio_pnl_uses_crypto_precision_in_the_list_and_detail() {
         &PnlCase {
             id,
             text: "0.00000001",
+            percent: Some("+100.00%"),
             tone: "positive",
         },
     )

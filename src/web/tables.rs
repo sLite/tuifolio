@@ -4,7 +4,7 @@ use rust_decimal::Decimal;
 
 use super::query::PageQuery;
 use crate::{
-    accounting::{HoldingRow, PortfolioRow, Report},
+    accounting::{HoldingRow, PortfolioRow, Report, return_percent},
     model::{AssetKind, Id, LedgerEffect, StoreData, Transaction},
 };
 
@@ -26,6 +26,29 @@ impl Amount {
             tone: amount_tone(value),
         }
     }
+}
+
+/// A PnL amount with its return on the cost basis it was measured against.
+pub(super) struct PnlAmount {
+    pub text: String,
+    pub tone: &'static str,
+    pub percent: Option<String>,
+}
+
+impl PnlAmount {
+    pub fn new(pnl: Option<Decimal>, cost: Option<Decimal>, precision: u32) -> Self {
+        let Amount { text, tone } = Amount::new(pnl, precision);
+        Self {
+            text,
+            tone,
+            percent: return_percent(pnl, cost).map(signed_percent),
+        }
+    }
+}
+
+fn signed_percent(value: Decimal) -> String {
+    let sign = if value > Decimal::ZERO { "+" } else { "" };
+    format!("{sign}{:.2}%", value.round_dp(2))
 }
 
 fn grouped_amount(value: Decimal, precision: u32) -> String {
@@ -73,10 +96,10 @@ pub(super) struct Summary {
     pub assets: Amount,
     pub liabilities: Amount,
     pub net: Amount,
-    pub pnl: Amount,
+    pub pnl: PnlAmount,
     pub missing: usize,
     pub missing_pnl: usize,
-    pub realized: Amount,
+    pub realized: PnlAmount,
     pub missing_realized: usize,
     pub negative: usize,
 }
@@ -87,14 +110,22 @@ impl Summary {
             assets: Amount::new(Some(report.total_assets), precision),
             liabilities: Amount::new(Some(report.total_liabilities), precision),
             net: Amount::new(Some(report.net_value), precision),
-            pnl: Amount::new(report.total_unrealized_pnl, precision),
+            pnl: PnlAmount::new(
+                report.total_unrealized_pnl,
+                Some(report.total_unrealized_cost),
+                precision,
+            ),
             missing: report
                 .holdings
                 .iter()
                 .filter(|h| h.missing_valuation)
                 .count(),
             missing_pnl: report.unresolved_pnl,
-            realized: Amount::new(report.total_realized_pnl, precision),
+            realized: PnlAmount::new(
+                report.total_realized_pnl,
+                Some(report.total_realized_cost),
+                precision,
+            ),
             missing_realized: report.unresolved_realized_pnl,
             negative: report.negative_balances.len(),
         }
@@ -111,7 +142,7 @@ pub(super) struct HoldingView {
     pub value: Amount,
     pub invested: Amount,
     pub basis: Amount,
-    pub pnl: Amount,
+    pub pnl: PnlAmount,
     pub missing: bool,
     pub negative: bool,
     pub transactions_url: String,
@@ -132,7 +163,11 @@ impl HoldingView {
             value: Amount::new(holding.value, precision),
             invested: Amount::new(holding.recorded_net_spending, precision),
             basis: Amount::new(holding.remaining_cost_basis, precision),
-            pnl: Amount::new(holding.unrealized_pnl, precision),
+            pnl: PnlAmount::new(
+                holding.unrealized_pnl,
+                holding.remaining_cost_basis,
+                precision,
+            ),
             missing: holding.missing_valuation,
             negative: holding.kind != AssetKind::Liability && holding.quantity < Decimal::ZERO,
             transactions_url: holding_url("/transactions", holding),
@@ -183,10 +218,10 @@ pub(super) struct PortfolioView {
     pub assets: Amount,
     pub liabilities: Amount,
     pub net: Amount,
-    pub pnl: Amount,
+    pub pnl: PnlAmount,
     pub missing: usize,
     pub missing_pnl: usize,
-    pub realized: Amount,
+    pub realized: PnlAmount,
     pub missing_realized: usize,
 }
 
@@ -198,10 +233,18 @@ impl PortfolioView {
             assets: Amount::new(Some(portfolio.assets), precision),
             liabilities: Amount::new(Some(portfolio.liabilities), precision),
             net: Amount::new(Some(portfolio.net_value), precision),
-            pnl: Amount::new(portfolio.unrealized_pnl, precision),
+            pnl: PnlAmount::new(
+                portfolio.unrealized_pnl,
+                Some(portfolio.unrealized_cost),
+                precision,
+            ),
             missing: portfolio.unresolved,
             missing_pnl: portfolio.unresolved_pnl,
-            realized: Amount::new(portfolio.realized_pnl, precision),
+            realized: PnlAmount::new(
+                portfolio.realized_pnl,
+                Some(portfolio.realized_cost),
+                precision,
+            ),
             missing_realized: portfolio.unresolved_realized_pnl,
         }
     }
@@ -210,7 +253,7 @@ impl PortfolioView {
 pub(super) struct RealizedView {
     pub portfolio: String,
     pub symbol: String,
-    pub pnl: Amount,
+    pub pnl: PnlAmount,
 }
 
 pub(super) fn realized(
@@ -225,7 +268,7 @@ pub(super) fn realized(
         .map(|r| RealizedView {
             portfolio: r.portfolio.clone(),
             symbol: r.symbol.clone(),
-            pnl: Amount::new(r.pnl, precision),
+            pnl: PnlAmount::new(r.pnl, r.cost, precision),
         })
         .collect()
 }

@@ -3,7 +3,7 @@ pub mod support;
 use rust_decimal::Decimal;
 use support::{create_asset, create_portfolio, temp_store};
 use tuifolio::{
-    accounting::build_report,
+    accounting::{build_report, return_percent},
     assets::{AssetInput, save_asset},
     ledger::rebuild_ledger,
     model::{AssetKind, Id, LedgerEffect, TransactionKind},
@@ -252,4 +252,18 @@ fn portfolio_pnl_excludes_unvalued_holdings_with_a_recorded_cost() {
     assert_eq!(report.portfolios[0].unresolved_pnl, 1);
     assert_eq!(report.total_unrealized_pnl, None);
     assert_eq!(report.unresolved_pnl, 1);
+}
+
+#[test]
+fn return_percent_needs_a_known_pnl_and_a_positive_cost_basis() {
+    let percent = |pnl: Option<i64>, cost: Option<i64>| {
+        return_percent(pnl.map(Decimal::from), cost.map(Decimal::from))
+    };
+    assert_eq!(percent(Some(50), Some(200)), Some(Decimal::from(25)));
+    assert_eq!(percent(Some(-50), Some(200)), Some(Decimal::from(-25)));
+    assert_eq!(percent(Some(0), Some(200)), Some(Decimal::ZERO));
+    // Zero-cost holdings such as gifts and staking rewards have no meaningful return.
+    assert_eq!(percent(Some(50), Some(0)), None);
+    assert_eq!(percent(None, Some(200)), None);
+    assert_eq!(percent(Some(50), None), None);
 }

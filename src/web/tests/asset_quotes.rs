@@ -233,6 +233,12 @@ async fn posted_asset_decrease_quotes_add_cash_and_subtract_proceeds_from_record
         build_report(&fixture.app.persisted()).total_realized_pnl,
         Some(dec!(-24))
     );
+    let overview = html(fixture.app.get("/").await, StatusCode::OK).await;
+    for percent in ["-28.57%", "+19.05%"] {
+        assert!(overview.contains(&format!(
+            "<span class=\"pnl-percent\"><span class=\"private-amount\"><span class=\"private-value\">{percent}</span>"
+        )));
+    }
     assert_eq!(fixture.cash_balance(), dec!(60));
     assert_eq!(fixture.app.persisted().ledger_entries.len(), 3);
 }

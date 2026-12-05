@@ -35,9 +35,11 @@ pub struct PortfolioRow {
     pub liabilities: Decimal,
     pub net_value: Decimal,
     pub unrealized_pnl: Option<Decimal>,
+    pub unrealized_cost: Decimal,
     pub unresolved: usize,
     pub unresolved_pnl: usize,
     pub realized_pnl: Option<Decimal>,
+    pub realized_cost: Decimal,
     pub unresolved_realized_pnl: usize,
 }
 
@@ -48,7 +50,9 @@ pub struct Report {
     pub total_liabilities: Decimal,
     pub net_value: Decimal,
     pub total_unrealized_pnl: Option<Decimal>,
+    pub total_unrealized_cost: Decimal,
     pub total_realized_pnl: Option<Decimal>,
+    pub total_realized_cost: Decimal,
     pub unresolved_realized_pnl: usize,
     pub realized_returns: Vec<RealizedReturn>,
     pub unresolved_pnl: usize,
@@ -64,6 +68,23 @@ pub struct RealizedReturn {
     pub portfolio: String,
     pub symbol: String,
     pub pnl: Option<Decimal>,
+    pub cost: Option<Decimal>,
+}
+
+/// Aggregated PnL over the entries whose PnL is known, with the cost basis of
+/// those same entries so the total can be expressed as a return percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PnlTotal {
+    pnl: Option<Decimal>,
+    cost: Decimal,
+    unresolved: usize,
+}
+
+/// PnL as a percentage of the cost basis it was measured against. Unavailable
+/// without a positive basis, e.g. for zero-cost staking rewards or gifts.
+pub fn return_percent(pnl: Option<Decimal>, cost: Option<Decimal>) -> Option<Decimal> {
+    let (pnl, cost) = pnl.zip(cost.filter(|cost| *cost > Decimal::ZERO))?;
+    pnl.checked_mul(Decimal::ONE_HUNDRED)?.checked_div(cost)
 }
 
 pub fn build_report(data: &StoreData) -> Report {
@@ -82,6 +103,7 @@ pub fn build_report(data: &StoreData) -> Report {
             portfolio: portfolio_name(data, portfolio_id),
             symbol: asset_map[&asset_id].symbol.clone(),
             pnl: p.realized,
+            cost: p.realized_cost,
         })
         .collect();
 
@@ -125,19 +147,20 @@ pub fn build_report(data: &StoreData) -> Report {
     holdings.sort_by(|a, b| b.value.cmp(&a.value).then_with(|| a.symbol.cmp(&b.symbol)));
     let mut portfolios = portfolio_rows(data, &holdings);
     for portfolio in &mut portfolios {
-        (portfolio.realized_pnl, portfolio.unresolved_realized_pnl) = realized_total(
+        let realized = realized_total(
             realized_returns
                 .iter()
-                .filter(|r| r.portfolio_id == portfolio.id)
-                .map(|r| r.pnl),
+                .filter(|r| r.portfolio_id == portfolio.id),
         );
+        portfolio.realized_pnl = realized.pnl;
+        portfolio.realized_cost = realized.cost;
+        portfolio.unresolved_realized_pnl = realized.unresolved;
     }
-    let (total_realized_pnl, unresolved_realized_pnl) =
-        realized_total(realized_returns.iter().map(|r| r.pnl));
+    let realized = realized_total(realized_returns.iter());
     let total_assets = portfolios.iter().map(|p| p.assets).sum();
     let total_liabilities = portfolios.iter().map(|p| p.liabilities).sum();
     let net_value = total_assets - total_liabilities;
-    let (total_unrealized_pnl, unresolved_pnl) = pnl_total(holdings.iter());
+    let unrealized = pnl_total(holdings.iter());
     let negative_balances = holdings
         .iter()
         .filter(|h| h.kind != AssetKind::Liability && h.quantity < Decimal::ZERO)
@@ -149,11 +172,13 @@ pub fn build_report(data: &StoreData) -> Report {
         total_assets,
         total_liabilities,
         net_value,
-        total_unrealized_pnl,
-        total_realized_pnl,
-        unresolved_realized_pnl,
+        total_unrealized_pnl: unrealized.pnl,
+        total_unrealized_cost: unrealized.cost,
+        total_realized_pnl: realized.pnl,
+        total_realized_cost: realized.cost,
+        unresolved_realized_pnl: realized.unresolved,
         realized_returns,
-        unresolved_pnl,
+        unresolved_pnl: unrealized.unresolved,
         portfolios,
         holdings,
         negative_balances,
@@ -387,34 +412,43 @@ fn portfolio_row(portfolio: &Portfolio, holdings: &[HoldingRow]) -> PortfolioRow
         .filter(|holding| holding.kind == AssetKind::Liability)
         .filter_map(|holding| holding.value)
         .sum();
-    let (unrealized_pnl, unresolved_pnl) = pnl_total(rows.clone());
+    let unrealized = pnl_total(rows.clone());
     PortfolioRow {
         id: portfolio.id,
         name: portfolio.name.clone(),
         assets,
         liabilities,
         net_value: assets - liabilities,
-        unrealized_pnl,
+        unrealized_pnl: unrealized.pnl,
+        unrealized_cost: unrealized.cost,
         unresolved: rows.filter(|holding| holding.missing_valuation).count(),
-        unresolved_pnl,
+        unresolved_pnl: unrealized.unresolved,
         realized_pnl: Some(Decimal::ZERO),
+        realized_cost: Decimal::ZERO,
         unresolved_realized_pnl: 0,
     }
 }
 
-fn realized_total(values: impl Iterator<Item = Option<Decimal>>) -> (Option<Decimal>, usize) {
+fn realized_total<'a>(returns: impl Iterator<Item = &'a RealizedReturn>) -> PnlTotal {
     let mut total = Some(Decimal::ZERO);
+    let mut cost = Decimal::ZERO;
     let mut known = false;
     let mut missing = 0;
-    for value in values {
-        if let Some(value) = value {
+    for realized in returns {
+        if let Some(pnl) = realized.pnl {
             known = true;
-            total = total.and_then(|t| t.checked_add(value));
+            total = total.and_then(|t| t.checked_add(pnl));
+            // Known realized PnL implies every disposal had an allocated basis.
+            cost += realized.cost.unwrap_or_default();
         } else {
             missing += 1;
         }
     }
-    (if known || missing == 0 { total } else { None }, missing)
+    PnlTotal {
+        pnl: if known || missing == 0 { total } else { None },
+        cost,
+        unresolved: missing,
+    }
 }
 
 fn portfolio_name(data: &StoreData, id: Id) -> String {
@@ -425,18 +459,25 @@ fn portfolio_name(data: &StoreData, id: Id) -> String {
         .unwrap_or_default()
 }
 
-fn pnl_total<'a>(holdings: impl Iterator<Item = &'a HoldingRow>) -> (Option<Decimal>, usize) {
+fn pnl_total<'a>(holdings: impl Iterator<Item = &'a HoldingRow>) -> PnlTotal {
     let mut total = Decimal::ZERO;
+    let mut cost = Decimal::ZERO;
     let mut known = false;
     let mut unresolved = 0;
     for holding in holdings {
         if let Some(pnl) = holding.unrealized_pnl {
             total += pnl;
+            // Known unrealized PnL implies a known remaining basis.
+            cost += holding.remaining_cost_basis.unwrap_or_default();
             known = true;
         } else if !matches!(holding.kind, AssetKind::Fiat | AssetKind::Liability) {
             // Cash and debt do not require acquisition basis for this investment metric.
             unresolved += 1;
         }
     }
-    ((known || unresolved == 0).then_some(total), unresolved)
+    PnlTotal {
+        pnl: (known || unresolved == 0).then_some(total),
+        cost,
+        unresolved,
+    }
 }

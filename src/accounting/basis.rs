@@ -11,6 +11,8 @@ pub(super) struct Position {
     pub quantity: Decimal,
     pub basis: Option<Decimal>,
     pub realized: Option<Decimal>,
+    /// Cost basis allocated to realized disposals; the denominator of realized return.
+    pub realized_cost: Option<Decimal>,
     pub disposed: bool,
 }
 
@@ -20,6 +22,7 @@ impl Default for Position {
             quantity: Decimal::ZERO,
             basis: Some(Decimal::ZERO),
             realized: Some(Decimal::ZERO),
+            realized_cost: Some(Decimal::ZERO),
             disposed: false,
         }
     }
@@ -66,6 +69,10 @@ impl Position {
             self.realized = self.realized.zip(proceeds.zip(allocated)).and_then(
                 |(previous, (received, cost))| previous.checked_add(received.checked_sub(cost)?),
             );
+            self.realized_cost = self
+                .realized_cost
+                .zip(allocated)
+                .and_then(|(previous, cost)| previous.checked_add(cost));
         }
     }
 

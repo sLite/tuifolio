@@ -1,9 +1,10 @@
 pub mod support;
 
 use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
 use support::{create_asset, create_portfolio, temp_store};
 use tuifolio::{
-    accounting::{HoldingRow, build_report},
+    accounting::{HoldingRow, build_report, return_percent},
     assets::{AssetInput, save_asset},
     model::{
         AssetKind, Id, LedgerEffect,
@@ -322,6 +323,20 @@ fn quoted_asset_movements_work_for_market_priced_assets() {
     assert_eq!(holding.remaining_cost_basis, Some(Decimal::from(480)));
     assert_eq!(holding.unrealized_pnl, Some(Decimal::from(120)));
     assert_eq!(holding.realized_pnl, Some(Decimal::from(180)));
+    assert_eq!(report.realized_returns[0].cost, Some(Decimal::from(320)));
+    assert_eq!(report.total_realized_cost, Decimal::from(320));
+    assert_eq!(report.total_unrealized_cost, Decimal::from(480));
+    assert_eq!(
+        return_percent(report.total_realized_pnl, Some(report.total_realized_cost)),
+        Some(dec!(56.25))
+    );
+    assert_eq!(
+        return_percent(
+            report.total_unrealized_pnl,
+            Some(report.total_unrealized_cost)
+        ),
+        Some(dec!(25))
+    );
     assert_eq!(fixture.cash_balance(), Decimal::from(-300));
 }
 
